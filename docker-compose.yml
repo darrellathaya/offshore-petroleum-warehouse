@@ -1,0 +1,90 @@
+# One command: docker compose up -d --build
+#
+# Tested from nothing (`down -v` then `up`) - the compose contract itself is
+# under test here, not just the components: startup order via healthcheck, the
+# shared blob volume, and the fact that each service creates what it needs.
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: warehouse
+      POSTGRES_PASSWORD: warehouse
+      POSTGRES_DB: warehouse
+    # Host ports are configurable because a previous project's stack already
+    # holds 5433 and 3000. Colliding ports fail at `up`, not at build.
+    ports: ["${POSTGRES_HOST_PORT:-55432}:5432"]
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U warehouse -d warehouse"]
+      interval: 3s
+      timeout: 5s
+      retries: 20
+
+  dagster-webserver:
+    build: .
+    command: >
+      sh -c "python -m ingest.bootstrap dagster &&
+             dagster-webserver -h 0.0.0.0 -p 3000 -m orchestration.definitions"
+    environment: &dagster_env
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: "5432"
+      POSTGRES_DB: warehouse
+      POSTGRES_USER: warehouse
+      POSTGRES_PASSWORD: warehouse
+      DAGSTER_PG_DB: dagster
+      DAGSTER_HOME: /dagster_home
+      RAW_BLOB_ROOT: /app/raw
+    ports: ["${DAGSTER_HOST_PORT:-53000}:3000"]
+    volumes:
+      - rawblobs:/app/raw
+      - simblobs:/app/raw_sim
+      - ./dagster_home:/dagster_home
+      # Mount the DIRECTORY, not the file. A single-file bind mount pins an
+      # inode: `sed -i`, and most editors' atomic save, write a new file and
+      # rename over it, so the container keeps reading the ORIGINAL inode and
+      # silently never sees your edit. Cost us one falsely-passing drift test.
+      - ./data:/app/data:ro
+    depends_on:
+      postgres: {condition: service_healthy}
+
+  dagster-daemon:
+    build: .
+    # The -m target is NOT optional. Without it the daemon exits immediately
+    # while the webserver starts fine, which presents as "schedules never run".
+    command: >
+      sh -c "python -m ingest.bootstrap dagster &&
+             dagster-daemon run -m orchestration.definitions"
+    environment: *dagster_env
+    volumes:
+      - rawblobs:/app/raw
+      - ./dagster_home:/dagster_home
+      # Mount the DIRECTORY, not the file. A single-file bind mount pins an
+      # inode: `sed -i`, and most editors' atomic save, write a new file and
+      # rename over it, so the container keeps reading the ORIGINAL inode and
+      # silently never sees your edit. Cost us one falsely-passing drift test.
+      - ./data:/app/data:ro
+    depends_on:
+      postgres: {condition: service_healthy}
+
+  # --- simulation, opt-in: docker compose --profile sim up -d ---
+  # A fake FactPages endpoint so Type 2 history and restatements can be built
+  # today instead of in three months. Lands in a SEPARATE database and blob root
+  # so synthetic rows can never be mistaken for real retrieval history.
+  simulator:
+    build: .
+    profiles: [sim]
+    command: python -m simulator.server
+    environment:
+      SIM_SEED_DIR: /app/raw          # seeded from data actually retrieved
+      SIM_START_DATE: "2026-08-28"
+      SIM_SEED: "20260828"
+      SIM_PORT: "8080"
+    volumes:
+      - rawblobs:/app/raw:ro
+    ports: ["${SIM_HOST_PORT:-58080}:8080"]
+
+volumes:
+  pgdata:
+  rawblobs:
+  simblobs:

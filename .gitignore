@@ -1,0 +1,10 @@
+venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+raw/
+dagster_home/*
+!dagster_home/dagster.yaml
+data/*.csv
+data/*.md
+README.md

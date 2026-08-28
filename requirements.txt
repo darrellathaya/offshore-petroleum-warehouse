@@ -1,0 +1,20 @@
+# Pinned deliberately. Versions resolved against PyPI on 2026-08-28.
+#
+# dagster-dbt 0.29.20 requires dbt-core<1.12,>=1.7 while the latest dbt-core is
+# 1.12.3 - pinning both to "latest" is unresolvable. 1.11.14 is the highest
+# dbt-core under that ceiling. dbt lines are commented until Stage 3 needs them.
+
+dagster==1.13.20
+dagster-webserver==1.13.20
+dagster-postgres==0.29.20
+
+httpx==0.28.1
+psycopg[binary]==3.3.4
+PyYAML==6.0.3
+
+pytest==9.1.1
+
+# Stage 3+ (uncomment together, do not bump independently):
+# dagster-dbt==0.29.20
+# dbt-core==1.11.14
+# dbt-postgres==1.11.0

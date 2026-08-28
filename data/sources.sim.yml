@@ -1,0 +1,89 @@
+# SIMULATED registry - identical to sources.yml except the host.
+#
+# Points the real pipeline at the fake FactPages server so Type 2 history and
+# restatements can be developed today instead of in three months. Everything
+# downstream is byte-for-byte the same code path.
+# In config, not Python, because adding a table must not be a code change.
+
+defaults:
+  # The endpoint is an SQL Server Reporting Services report export, not a REST
+  # API. The report path is the FIRST query component and is a bare path, not a
+  # key=value pair — so it cannot be produced by urlencode() over a params dict.
+  # Params are appended with '&' after this template.
+  # Verified 2026-08-28: percent-encoded colons (rs%3ACommand) are accepted and
+  # return byte-identical output, so urlencode() on `params` is safe.
+  url_template: "http://simulator:8080/public?/Factpages/external/tableview/{table}"
+
+  params:
+    rs:Command: Render
+    rc:Toolbar: "false"
+    rc:Parameters: f
+    IpAddress: not_used
+    CultureCode: en
+    rs:Format: CSV
+    # LOAD-BEARING — do not delete. Verified 2026-08-28: omitting this returns
+    # 301 rows (23,050 bytes) instead of 28,349 (2,017,967 bytes). The name says
+    # 100; the observed cap is 300. This is the param that defeats it.
+    Top100: "false"
+
+  cadence: daily
+  timeout_s: 60
+  connect_timeout_s: 10
+  max_retries: 5
+  backoff_base_s: 2          # exponential + jitter
+  min_interval_s: 0          # between requests. Regulator, not a CDN (trap 16)
+
+  # Columns whose value changes on every retrieval, so a change in them is NOT a
+  # change in the data. Matched case-insensitively - the source spells this
+  # column `DatesyncNPD` in three tables and `datesyncNPD` in two.
+  # Verified 2026-08-28: 5 of 6 tables carry it set to the current date on every
+  # row, so without this the byte hash changes daily and blob storage grows by
+  # ~5.8 MB/day while telling you nothing.
+  volatile_columns:
+    - datesyncNPD
+
+  # Put a real contact here before running on a schedule.
+  user_agent: "offshore-petroleum-warehouse-simulator/0.1 (local)"
+
+  # No conditional-GET config, deliberately (trap 13: no dead config).
+  # Verified 2026-08-28: `Last-Modified` is the report RENDER time, not the data
+  # modification time — two probes 4s apart returned 03:06:23 and 03:06:29 — and
+  # `If-Modified-Since` returns 200 with the full body, never 304. Every fetch is
+  # a full download; content hashing is the only way to detect change.
+
+tables:
+  # `expected_columns` is a PINNED contract: drift against it must be reviewed by
+  # a human. Pin only tables we actually model. Tables without it still get drift
+  # detection against their own previous fetch — see the two-layer scheme.
+  - name: field_production_monthly
+    expected_columns:
+      - prfInformationCarrier
+      - prfYear
+      - prfMonth
+      - prfPrdOilNetMillSm3
+      - prfPrdGasNetBillSm3
+      - prfPrdNGLNetMillSm3
+      - prfPrdCondensateNetMillSm3
+      - prfPrdOeNetMillSm3
+      - prfPrdProducedWaterInFieldMillSm3
+      - prfNpdidInformationCarrier
+
+  - name: wellbore_development_all   # pin expected_columns once profiled
+
+  - name: field_operator_hst         # source-supplied valid time — the Type 2 oracle
+  - name: field_licensee_hst
+  - name: field_description
+  - name: company_reserves
+    expected_columns:
+      - cmpLongName
+      - fldName
+      - cmpRemainingOil
+      - cmpRemainingGas
+      - cmpRemainingNGL
+      - cmpRemainingCondensate
+      - cmpRemainingOE
+      - cmpDateOffResEstDisplay
+      - cmpShare
+      - fldNpdidField
+      - cmpNpdidCompany
+      - DatesyncNPD

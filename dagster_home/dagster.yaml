@@ -1,0 +1,22 @@
+# Dagster's run/event storage lives in its OWN database, so the warehouse you
+# open in DBeaver contains warehouse tables and nothing else.
+#
+# The bootstrap problem this creates - Postgres only creates POSTGRES_DB, and
+# initdb.d runs once per volume lifetime - is solved by the services creating the
+# database themselves at startup (`python -m ingest.bootstrap dagster`), which
+# survives `down -v` because it runs every time.
+storage:
+  postgres:
+    postgres_db:
+      username:
+        env: POSTGRES_USER
+      password:
+        env: POSTGRES_PASSWORD
+      hostname:
+        env: POSTGRES_HOST
+      db_name:
+        env: DAGSTER_PG_DB
+      port: 5432
+
+telemetry:
+  enabled: false
